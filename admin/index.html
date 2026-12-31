@@ -1,0 +1,44 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GordonZ 博客编辑器</title>
+<style>body{font-family:-apple-system,"PingFang SC",sans-serif;max-width:820px;margin:0 auto;padding:24px;background:#f7f5f0;color:#222}
+input,textarea{width:100%;padding:10px;margin:6px 0 14px;border:1px solid #ccc;border-radius:8px;font-size:15px;box-sizing:border-box}
+textarea{height:420px;font-family:monospace;line-height:1.6}
+button{background:#c2410c;color:#fff;border:0;padding:10px 22px;border-radius:8px;font-size:15px;cursor:pointer;margin-right:8px}
+button.ghost{background:#fff;color:#333;border:1px solid #ccc}
+#msg{margin:14px 0;color:#166534}.post{padding:8px 0;border-bottom:1px solid #e5e0d5;cursor:pointer}.post:hover{color:#c2410c}
+label{font-weight:600;font-size:14px}</style></head><body>
+<h1>GordonZ 博客编辑器</h1>
+<div id="login">
+<label>GitHub Token（fine-grained，只给 gordonz-blog 仓库 Contents 读写）</label>
+<input id="token" type="password" placeholder="github_pat_...">
+<label>GitHub 用户名</label><input id="owner" placeholder="你的用户名">
+<button onclick="saveLogin()">保存并进入</button>
+<p style="color:#888;font-size:14px">Token 只存在你这台设备的浏览器里，不上传任何服务器。</p>
+</div>
+<div id="editor" style="display:none">
+<button class="ghost" onclick="listPosts()">刷新文章列表</button>
+<button class="ghost" onclick="newPost()">写新文章</button>
+<button class="ghost" onclick="logout()">退出</button>
+<div id="list"></div>
+<label>文件名（posts/ 下，如 2027-01-01-hello.md）</label><input id="fname">
+<label>内容（Markdown，含 --- 头部）</label><textarea id="content"></textarea>
+<button onclick="publish()">发布</button>
+<div id="msg"></div>
+</div>
+<script>
+const REPO='gordonz-blog';let sha=null;
+const $=id=>document.getElementById(id);
+function creds(){return{token:localStorage.getItem('gh_token'),owner:localStorage.getItem('gh_owner')}}
+function saveLogin(){localStorage.setItem('gh_token',$('token').value.trim());localStorage.setItem('gh_owner',$('owner').value.trim());show()}
+function logout(){localStorage.removeItem('gh_token');location.reload()}
+function show(){const c=creds();if(c.token&&c.owner){$('login').style.display='none';$('editor').style.display='block';listPosts()}}
+async function api(path,opt={}){const c=creds();const r=await fetch('https://api.github.com/repos/'+c.owner+'/'+REPO+path,{...opt,headers:{Authorization:'Bearer '+c.token,Accept:'application/vnd.github+json',...(opt.headers||{})}});if(!r.ok)throw new Error(r.status+' '+(await r.text()).slice(0,200));return r.json()}
+async function listPosts(){try{const files=await api('/contents/posts');$('list').innerHTML=files.filter(f=>f.name.endsWith('.md')).map(f=>'<div class="post" onclick="loadPost(\''+f.name+'\')">'+f.name+'</div>').join('')||'暂无文章'}catch(e){$('msg').textContent='列表失败：'+e.message}}
+async function loadPost(name){const f=await api('/contents/posts/'+name);sha=f.sha;$('fname').value=name;$('content').value=decodeURIComponent(escape(atob(f.content.replace(/\n/g,''))));$('msg').textContent='已载入 '+name}
+function newPost(){sha=null;const d=new Date().toISOString().slice(0,10);$('fname').value=d+'-new-post.md';$('content').value='---\ntitle: 标题\ndate: '+d+'\ntags: [随笔]\n---\n正文写在这里。\n'}
+async function publish(){const name=$('fname').value.trim();if(!name.endsWith('.md')){$('msg').textContent='文件名要以 .md 结尾';return}
+const body={message:'post: '+name,content:btoa(unescape(encodeURIComponent($('content').value)))};if(sha)body.sha=sha;
+try{const r=await api('/contents/posts/'+name,{method:'PUT',body:JSON.stringify(body)});sha=r.content.sha;$('msg').textContent='已发布，Cloudflare 自动部署中，约 1 分钟后刷新博客可见。';listPosts()}catch(e){$('msg').textContent='发布失败：'+e.message}}
+show();
+</script></body></html>
